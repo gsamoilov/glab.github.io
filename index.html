@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>g lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#f7e5d3; --card:#f9ecdf; --ink:#2b2450; --muted:#756d93; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:Nunito, ui-rounded, system-ui, sans-serif; font-weight:600; }
+  header { max-width:1100px; margin:0 auto; padding:48px 24px 8px; }
+  h1 { font-size:clamp(48px,9vw,88px); font-weight:900; margin:0; letter-spacing:-2px; }
+  header p { color:var(--muted); font-size:18px; margin:4px 0 0; }
+  main { max-width:1100px; margin:0 auto; padding:24px; display:grid; gap:28px; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); }
+  .card { background:var(--card); border:3px solid var(--ink); border-radius:30px; padding:22px; box-shadow:0 7px 0 rgba(43,36,80,.25); display:flex; flex-direction:column; gap:14px; }
+  .wide { grid-column:1/-1; }
+  .frame { border:3px solid var(--ink); border-radius:20px; overflow:hidden; background:#e9e5df; position:relative; }
+  .frame svg, .frame canvas { display:block; width:100%; height:auto; }
+  h2 { margin:0; font-size:26px; font-weight:900; display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+  h2 small { font-size:16px; color:var(--muted); font-weight:800; }
+  .note { color:var(--muted); margin:0; }
+  button { font:inherit; font-weight:900; color:var(--ink); background:var(--card); border:3px solid var(--ink); border-radius:999px; padding:6px 16px; cursor:pointer; box-shadow:0 4px 0 rgba(43,36,80,.25); }
+  button:active { transform:translateY(3px); box-shadow:0 1px 0 rgba(43,36,80,.25); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  /* daily cat */
+  .catwrap { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:22px; align-items:start; }
+  .past { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .past button { padding:0; border-radius:14px; overflow:hidden; background:#e9e5df; box-shadow:0 3px 0 rgba(43,36,80,.25); }
+  .past button[aria-pressed=true] { outline:3px solid var(--ink); outline-offset:2px; }
+  .past svg { display:block; width:100%; height:auto; }
+  @media (max-width:700px) { .catwrap { grid-template-columns:1fr; } }
+  /* fortune */
+  .fortune { font-size:24px; font-weight:800; line-height:1.3; min-height:4.2em; margin:0; }
+  /* palette */
+  .swatches { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .swatches button { aspect-ratio:5/3; border-radius:16px; padding:10px 12px; display:flex; flex-direction:column; justify-content:flex-end; font-size:14px; line-height:1.2; text-align:left; overflow-wrap:anywhere; }
+  /* loop */
+  .grid { display:grid; grid-template-columns:repeat(8,1fr); gap:5px; }
+  .grid button { aspect-ratio:1; padding:0; border-radius:10px; border-width:2px; box-shadow:none; }
+  .grid button.on { background:var(--ink); }
+  .grid button.now { border-color:#e0567a; }
+</style>
+</head>
+<body>
+<header>
+  <h1>g lab</h1>
+  <p>greg's lab of small, slightly silly experiments</p>
+</header>
+
+<main>
+  <section class="card wide">
+    <h2>the daily cat <small id="catLabel"></small></h2>
+    <div class="catwrap">
+      <div class="frame" id="catBig"></div>
+      <div>
+        <p class="note">A new cat is drawn every day. Nobody knows what it'll look like, including me. Here are the last few:</p>
+        <div class="past" id="catPast"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>pond <small>click to drop a blob</small></h2>
+    <div class="frame"><canvas id="pond" width="600" height="420"></canvas></div>
+    <div class="row"><button id="pondClear">empty the pond</button></div>
+  </section>
+
+  <section class="card">
+    <h2>pocket loop <small>tap squares</small></h2>
+    <div class="grid" id="loop"></div>
+    <div class="row">
+      <button id="loopPlay">▶ play</button>
+      <button id="loopRand">surprise me</button>
+      <button id="loopClear">clear</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>today's fortune</h2>
+    <p class="fortune" id="fortune"></p>
+    <div class="row"><button id="fortuneAgain">shake it again</button></div>
+  </section>
+
+  <section class="card">
+    <h2>today's colours <small>tap to copy</small></h2>
+    <div class="swatches" id="swatches"></div>
+  </section>
+</main>
+
+<script>
+// ---------- seeded randomness: same day -> same results for everyone ----------
+const hash = s => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const tools = R => ({ r: (a, b) => a + R() * (b - a), pick: a => a[Math.floor(R() * a.length)], chance: p => R() < p });
+const dayKey = (offset = 0) => { const d = new Date(); d.setDate(d.getDate() - offset); return d.toISOString().slice(0, 10); };
+const TODAY = dayKey();
+
+// ---------- the daily cat ----------
+function smooth(pts) { // closed catmull-rom -> cubic bezier path
+  const n = pts.length, p = i => pts[(i + n) % n];
+  let d = `M${p(0)[0].toFixed(1)},${p(0)[1].toFixed(1)}`;
+  for (let i = 0; i < n; i++) {
+    const [a, b, c, e] = [p(i - 1), p(i), p(i + 1), p(i + 2)];
+    d += `C${(b[0] + (c[0] - a[0]) / 6).toFixed(1)},${(b[1] + (c[1] - a[1]) / 6).toFixed(1)} ${(c[0] - (e[0] - b[0]) / 6).toFixed(1)},${(c[1] - (e[1] - b[1]) / 6).toFixed(1)} ${c[0].toFixed(1)},${c[1].toFixed(1)}`;
+  }
+  return d + 'Z';
+}
+
+function drawCat(key) {
+  const R = rng(hash('cat' + key)), { r, pick, chance } = tools(R);
+  const id = 'c' + hash(key).toString(36), ink = '#1f1b24';
+  const cx = 100, cy = 114, rad = r(40, 52), wide = r(.95, 1.15), a3 = r(0, .07), p3 = r(0, 7);
+  const col = pick(['#f2c62f', '#5ee38c', '#e3ad2b', '#f59bb5', '#7fc4f0', '#f28c4b', '#b99cf0', '#f0e04a']);
+  const at = (t, k = 1) => [cx + Math.cos(t) * rad * wide * k, cy + Math.sin(t) * rad * k];
+  const blob = (jit, dx = 0, dy = 0) => {
+    const pts = [];
+    for (let i = 0; i < 14; i++) {
+      const t = i / 14 * Math.PI * 2, k = 1 + a3 * Math.sin(3 * t + p3) + jit * (R() - .5) + .05 * Math.max(0, Math.sin(t));
+      const [x, y] = at(t, k); pts.push([x + dx, y + dy]);
+    }
+    return smooth(pts);
+  };
+  const dx = r(-8, 8), dy = r(-7, 4), out = [];
+  const line = (x1, y1, x2, y2, w = 1, o = 1) => `<path d="M${x1.toFixed(1)},${y1.toFixed(1)}L${x2.toFixed(1)},${y2.toFixed(1)}" stroke="${ink}" stroke-width="${w}" opacity="${o}" stroke-linecap="round"/>`;
+
+  out.push(`<defs><radialGradient id="${id}g" cx=".5" cy=".45" r=".7"><stop offset="0" stop-color="#f3f0ea"/><stop offset="1" stop-color="#d6d0c6"/></radialGradient></defs>`);
+  out.push(`<rect width="200" height="200" fill="url(#${id}g)"/>`);
+
+  // ears (behind head)
+  const earSpread = r(26, 44), earLen = r(1.4, 1.8), earFill = chance(.65) ? col : '#ece9e3', ears = [];
+  for (const side of [-1, 1]) {
+    const a = (-90 + side * earSpread) * Math.PI / 180, w = r(.2, .3);
+    const b1 = at(a - w, .9), b2 = at(a + w, .9), tip = at(a + side * r(-.05, .15), earLen);
+    out.push(`<path d="M${b1}L${tip[0] + dx * .6},${tip[1] + dy * .6}L${b2}Z" fill="${earFill}" transform="translate(${dx * .4},${dy * .4})"/>`);
+    let e = `<path d="M${b1}L${tip}L${b2}" fill="none" stroke="${ink}" stroke-width="${r(2.5, 4).toFixed(1)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const mid = [(b1[0] + b2[0]) / 2, (b1[1] + b2[1]) / 2];
+    for (let i = 0; i < 4; i++) { const f = r(.15, .7); e += line(tip[0] + (mid[0] - tip[0]) * .15, tip[1] + (mid[1] - tip[1]) * .15, tip[0] + (mid[0] - tip[0]) * f + r(-6, 6), tip[1] + (mid[1] - tip[1]) * f, .8, .6); }
+    ears.push(e);
+  }
+
+  // head colour (slightly misregistered, like a print) + texture
+  const fill = blob(.08, dx, dy);
+  out.push(`<clipPath id="${id}c"><path d="${fill}"/></clipPath><path d="${fill}" fill="${col}"/>`);
+  const tex = pick(['flat', 'flat', 'hatch', 'spots', 'stripes', 'speckle']);
+  let t = '';
+  if (tex === 'hatch') for (let i = 0; i < 90; i++) { const x = r(30, 170), y = r(50, 180); t += line(x, y, x + r(20, 50), y + r(-8, 2), .7, .45); }
+  if (tex === 'spots') for (let i = 0; i < r(5, 10); i++) t += `<ellipse cx="${r(60, 140)}" cy="${r(80, 150)}" rx="${r(2, 4)}" ry="${r(3, 6)}" fill="#2fbf4f" opacity=".8"/>`;
+  if (tex === 'stripes') for (let i = 0; i < 3; i++) { const y = cy - rad * .55 + i * 6; t += `<path d="M${cx - 22},${y} q11,${r(-5, 5)} 22,0 t22,0" stroke="#2a6f9e" stroke-width="2.2" fill="none" opacity=".7"/>`; }
+  if (tex === 'speckle') for (let i = 0; i < 70; i++) t += `<circle cx="${cx + r(-18, 18)}" cy="${cy + r(-5, 25)}" r=".9" fill="${ink}" opacity=".55"/>`;
+  if (chance(.6)) { const k = r(-20, 30); t += `<path d="M0,0L${cx + k},0L0,${cy + k}Z" fill="#fff" opacity=".85"/>`; }
+  out.push(`<g clip-path="url(#${id}c)">${t}</g>`);
+
+  // ink outline, ears, fur
+  out.push(...ears);
+  const dash = chance(.3) ? ` stroke-dasharray="16 5 7 4"` : '';
+  out.push(`<path d="${blob(.05)}" fill="none" stroke="${ink}" stroke-width="${r(3, 4.5).toFixed(1)}" stroke-linecap="round"${dash}/>`);
+  if (chance(.7)) {
+    const n = r(25, 80);
+    for (let i = 0; i < n; i++) { const a = r(0, Math.PI * 2), k = r(.96, 1.04), l = r(.05, .22); const [x1, y1] = at(a, k), [x2, y2] = at(a + r(-.1, .1), k + l); out.push(line(x1, y1, x2, y2, .8, .7)); }
+  }
+
+  // face
+  const ey = cy - rad * r(0, .15), ex = rad * r(.3, .45), es = rad * r(.12, .2), eye = pick(['sleepy', 'almond', 'round', 'slit', 'dot']);
+  const eyeAt = (type, x, side) => {
+    const tilt = side * r(0, 15);
+    if (type === 'sleepy') return `<path d="M${x - es},${ey} Q${x},${ey + es * .9} ${x + es},${ey}" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`;
+    if (type === 'almond') return `<path transform="rotate(${tilt} ${x} ${ey})" d="M${x - es * 1.2},${ey} Q${x},${ey - es} ${x + es * 1.2},${ey} Q${x},${ey + es} ${x - es * 1.2},${ey}Z" fill="none" stroke="${ink}" stroke-width="2.6"/>`;
+    if (type === 'round') return `<circle cx="${x}" cy="${ey}" r="${es}" fill="#c98d14" stroke="${ink}" stroke-width="2.6"/><circle cx="${x}" cy="${ey}" r="${es * .62}" fill="${ink}"/><circle cx="${x + es * .25}" cy="${ey - es * .25}" r="${es * .15}" fill="#fff"/>`;
+    if (type === 'slit') return `<ellipse cx="${x}" cy="${ey}" rx="${es * .75}" ry="${es * 1.25}" fill="#86cf3e" stroke="${ink}" stroke-width="2.6" transform="rotate(${tilt} ${x} ${ey})"/>${line(x, ey - es * 1.2, x, ey + es * 1.2, 2.2)}`;
+    return `<circle cx="${x}" cy="${ey}" r="${es * .4}" fill="${ink}"/>`;
+  };
+  const wink = chance(.12);
+  out.push(eyeAt(eye, cx - ex, -1), eyeAt(wink ? 'sleepy' : eye, cx + ex, 1));
+  if (chance(.3)) for (const s of [-1, 1]) out.push(`<ellipse cx="${cx + s * ex * 1.1}" cy="${ey + es * 2}" rx="${es}" ry="${es * .55}" fill="#ef6f8f" opacity=".45"/>`);
+
+  const ny = cy + rad * r(.18, .32), ns = r(5, 9);
+  out.push(`<path d="M${cx - ns},${ny - ns * .5} Q${cx},${ny - ns} ${cx + ns},${ny - ns * .5} L${cx},${ny + ns * .6}Z" fill="${pick(['#6b3a1f', '#e08a4a', ink, '#d9667a'])}" stroke="${ink}" stroke-width="2" stroke-linejoin="round"/>`);
+  const my = ny + ns * .6, mouth = pick(['w', 'w', 'frown', 'o']);
+  if (mouth === 'w') out.push(`<path d="M${cx},${my} v${ns * .5} M${cx},${my + ns * .5} q${-ns * .7},${ns * .9} ${-ns * 1.6},0 M${cx},${my + ns * .5} q${ns * .7},${ns * .9} ${ns * 1.6},0" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round"/>`);
+  if (mouth === 'frown') out.push(`<path d="M${cx - ns * 1.4},${my + ns * 1.3} q${ns * 1.4},${-ns * 1.4} ${ns * 2.8},0" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"/>`);
+  if (mouth === 'o') out.push(`<ellipse cx="${cx}" cy="${my + ns * .9}" rx="${ns * .5}" ry="${ns * .6}" fill="#7a2f3a" stroke="${ink}" stroke-width="2"/>`);
+  if (chance(.5)) for (const s of [-1, 1]) out.push(`<path d="M${cx + s * ns * 1.3},${ny} q${s * ns * 1.8},${ns * .8} ${s * ns * .6},${ns * 2.4}" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round"/>`);
+  if (chance(.75)) for (const s of [-1, 1]) for (let i = 0; i < 3; i++) out.push(line(cx + s * ns * 1.8, ny + ns * .6, cx + s * r(60, 95), ny + r(-12, 28), .7, .75));
+
+  return `<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="an abstract cat drawing for ${key}">${out.join('')}</svg>`;
+}
+
+const catName = key => { const { pick } = tools(rng(hash('name' + key))); return pick(['biscuit', 'pamplemousse', 'sir fluff', 'noodle', 'wednesday', 'tofu', 'mr. beans', 'pickle', 'dumpling', 'gravy', 'turnip', 'meatball', 'clementine', 'sprout']); };
+const catNo = key => Math.round((new Date(key) - new Date('2026-12-14')) / 864e5) + 1;
+function showCat(key) {
+  document.getElementById('catBig').innerHTML = drawCat(key);
+  document.getElementById('catLabel').textContent = `${catName(key)} · no. ${catNo(key)}`;
+  document.querySelectorAll('#catPast button').forEach(b => b.setAttribute('aria-pressed', b.dataset.key === key));
+}
+const past = document.getElementById('catPast');
+for (let i = 0; i < 6; i++) {
+  const key = dayKey(i), b = document.createElement('button');
+  b.dataset.key = key; b.title = i ? key : 'today'; b.innerHTML = drawCat(key);
+  b.onclick = () => showCat(key);
+  past.append(b);
+}
+showCat(TODAY);
+
+// ---------- fortune ----------
+function fortune(seed) {
+  const { pick } = tools(rng(seed));
+  const who = ['A pigeon', 'Your left sock', 'A stranger with a baguette', 'The microwave', 'An old friend', 'A very small dog', 'The moon', 'Someone named Steve'];
+  const does = ['will tell you a secret', 'is quietly rooting for you', 'will owe you an apology', 'knows what you did with the last biscuit', 'will lead you somewhere unexpected', 'is thinking about you right now'];
+  const when = ['before lunch.', 'by Thursday.', 'when you least expect it.', 'in roughly 11 minutes.', 'after the next rain.', 'if you hum.'];
+  const advice = ['Wear the fun socks.', 'Say yes to the soup.', 'Do not trust the escalator.', 'Water a plant.', 'Text someone back.', 'Take the long way home.'];
+  return `${pick(who)} ${pick(does)} ${pick(when)} ${pick(advice)}`;
+}
+const fEl = document.getElementById('fortune');
+fEl.textContent = fortune(hash('fortune' + TODAY));
+document.getElementById('fortuneAgain').onclick = () => fEl.textContent = fortune(Math.random() * 2 ** 32);
+
+// ---------- colours of the day ----------
+const hex = (h, s, l) => { s /= 100; l /= 100; const f = n => { const k = (n + h / 30) % 12, c = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(255 * c).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
+{
+  const { r, pick } = tools(rng(hash('palette' + TODAY))), base = r(0, 360);
+  const adj = ['damp', 'sleepy', 'forgotten', 'smug', 'tiny', 'electric', 'grandma\'s', 'haunted', 'crunchy', 'polite'];
+  const noun = ['marmalade', 'pond', 'radiator', 'pudding', 'lichen', 'cardigan', 'sardine', 'bathtub', 'sorbet', 'tuesday'];
+  for (const off of [0, r(20, 50), r(150, 200), r(200, 240)]) {
+    const l = r(35, 80), c = hex((base + off) % 360, r(40, 85), l), b = document.createElement('button');
+    b.style.background = c; b.style.color = l > 58 ? '#2b2450' : '#fff';
+    b.innerHTML = `${pick(adj)} ${pick(noun)}<br>${c}`;
+    b.onclick = () => navigator.clipboard?.writeText(c).then(() => { b.lastChild.textContent = 'copied!'; setTimeout(() => b.lastChild.textContent = c, 900); });
+    document.getElementById('swatches').append(b);
+  }
+}
+
+// ---------- pond ----------
+{
+  const cv = document.getElementById('pond'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const cols = ['#f2c62f', '#5ee38c', '#f59bb5', '#7fc4f0', '#f28c4b', '#b99cf0'];
+  let blobs = [], mouse = [W / 2, H / 2];
+  const add = (x, y) => { blobs.push({ x, y, vx: (Math.random() - .5) * 6, vy: 0, r: 18 + Math.random() * 22, c: cols[Math.floor(Math.random() * cols.length)], ph: Math.random() * 9 }); if (blobs.length > 40) blobs.shift(); };
+  const pos = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * W / b.width, (e.clientY - b.top) * H / b.height]; };
+  cv.addEventListener('pointerdown', e => add(...pos(e)));
+  cv.addEventListener('pointermove', e => mouse = pos(e));
+  document.getElementById('pondClear').onclick = () => blobs = [];
+  for (let i = 0; i < 5; i++) add(80 + i * 110, 60 + Math.random() * 100);
+  (function frame(t) {
+    ctx.fillStyle = '#e9e5df'; ctx.fillRect(0, 0, W, H);
+    for (const b of blobs) {
+      b.vy += .35; b.x += b.vx; b.y += b.vy; b.vx *= .995;
+      if (b.y > H - b.r) { b.y = H - b.r; b.vy *= -.55; b.vx *= .9; }
+      if (b.x < b.r || b.x > W - b.r) { b.x = Math.max(b.r, Math.min(W - b.r, b.x)); b.vx *= -.8; }
+    }
+    for (let i = 0; i < blobs.length; i++) for (let j = i + 1; j < blobs.length; j++) { // soft push apart
+      const a = blobs[i], b = blobs[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, o = a.r + b.r - d;
+      if (o > 0) { const ux = dx / d * o / 2, uy = dy / d * o / 2; a.x -= ux; a.y -= uy; b.x += ux; b.y += uy; a.vx -= ux * .1; b.vx += ux * .1; }
+    }
+    for (const b of blobs) {
+      ctx.beginPath();
+      for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI * 2, k = b.r * (1 + .06 * Math.sin(a * 3 + t / 300 + b.ph) + Math.min(.15, Math.abs(b.vy) * .01) * Math.sin(a * 2)); ctx.lineTo(b.x + Math.cos(a) * k, b.y + Math.sin(a) * k); }
+      ctx.fillStyle = b.c; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#1f1b24'; ctx.stroke();
+      const ang = Math.atan2(mouse[1] - b.y, mouse[0] - b.x), blink = Math.sin(t / 900 + b.ph * 7) > .985;
+      for (const s of [-1, 1]) {
+        const ex = b.x + s * b.r * .35, ey = b.y - b.r * .15;
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(ex, ey, b.r * .22, blink ? 1 : b.r * .22, 0, 0, 7); ctx.fill(); ctx.lineWidth = 2; ctx.stroke();
+        if (!blink) { ctx.fillStyle = '#1f1b24'; ctx.beginPath(); ctx.arc(ex + Math.cos(ang) * b.r * .09, ey + Math.sin(ang) * b.r * .09, b.r * .1, 0, 7); ctx.fill(); }
+      }
+    }
+    requestAnimationFrame(frame);
+  })(0);
+}
+
+// ---------- pocket loop ----------
+{
+  const notes = [880, 784, 659.3, 587.3, 523.3, 440], steps = 8; // C-major pentatonic-ish, top row = highest
+  const grid = document.getElementById('loop'), cells = [];
+  let ac, step = 0, timer = null;
+  for (let n = 0; n < notes.length; n++) for (let s = 0; s < steps; s++) {
+    const b = document.createElement('button'); b.setAttribute('aria-label', `note ${n + 1} step ${s + 1}`);
+    b.onclick = () => b.classList.toggle('on'); grid.append(b); cells.push(b);
+  }
+  const cell = (n, s) => cells[n * steps + s];
+  const blip = f => {
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+    o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .35);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .4);
+  };
+  const tick = () => {
+    cells.forEach(c => c.classList.remove('now'));
+    notes.forEach((f, n) => { const c = cell(n, step); c.classList.add('now'); if (c.classList.contains('on')) blip(f); });
+    step = (step + 1) % steps;
+  };
+  const play = document.getElementById('loopPlay');
+  play.onclick = () => {
+    ac ??= new AudioContext();
+    if (timer) { clearInterval(timer); timer = null; play.textContent = '▶ play'; cells.forEach(c => c.classList.remove('now')); }
+    else { timer = setInterval(tick, 200); play.textContent = '■ stop'; } // shortcut: setInterval timing wobbles slightly; fine for a toy
+  };
+  document.getElementById('loopRand').onclick = () => cells.forEach(c => c.classList.toggle('on', Math.random() < .18));
+  document.getElementById('loopClear').onclick = () => cells.forEach(c => c.classList.remove('on'));
+  [[0, 0], [2, 2], [1, 4], [4, 6], [5, 0], [3, 3]].forEach(([n, s]) => cell(n, s).classList.add('on'));
+}
+</script>
+</body>
+</html>
